@@ -1,0 +1,237 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Waqas Real Arbitrage Scanner</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#080d18;color:#e8eefc;font-family:Arial,sans-serif}
+header{padding:22px 16px;background:#111a2b;border-bottom:1px solid #26334b}
+h1{font-size:23px;margin:0 0 8px;color:#52e0a0}
+.sub{color:#9cacc5;font-size:13px}
+main{max-width:1200px;margin:auto;padding:16px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+.card{background:#121d30;border:1px solid #263650;border-radius:12px;padding:15px}
+.card small{color:#9cacc5}
+.card h2{font-size:17px;margin:8px 0}
+.value{font-size:22px;font-weight:bold}
+.controls{display:flex;gap:12px;flex-wrap:wrap;margin:20px 0}
+.control{background:#121d30;border:1px solid #263650;padding:12px;border-radius:10px;flex:1;min-width:130px}
+.control label{display:block;color:#9cacc5;font-size:12px;margin-bottom:7px}
+input{width:100%;background:#080d18;color:white;border:1px solid #34445f;padding:9px;border-radius:6px}
+button{background:#35c98b;color:#06130e;border:0;border-radius:8px;padding:12px 18px;font-weight:bold;cursor:pointer}
+button:disabled{opacity:.5}
+.status{padding:12px;background:#121d30;border-radius:9px;margin:14px 0;font-size:13px}
+.green{color:#52e0a0}
+.red{color:#ff7474}
+.yellow{color:#ffd166}
+.tablewrap{overflow-x:auto;background:#121d30;border:1px solid #263650;border-radius:12px}
+table{border-collapse:collapse;width:100%;min-width:950px;font-size:13px}
+th,td{padding:13px 11px;text-align:left;border-bottom:1px solid #263650;white-space:nowrap}
+th{color:#9cacc5;background:#18253a}
+tr:last-child td{border:0}
+.profit{color:#52e0a0;font-weight:bold}
+.empty{text-align:center;padding:35px;color:#9cacc5}
+footer{padding:20px;color:#8090aa;font-size:12px;line-height:1.7}
+.pill{padding:4px 7px;border-radius:5px;background:#263650}
+@media(max-width:600px){
+.cards{grid-template-columns:1fr}
+h1{font-size:20px}
+}
+</style>
+</head>
+<body>
+
+<header>
+<h1>Waqas Real Arbitrage Scanner</h1>
+<div class="sub">Binance • Bitget • MEXC | Live Spot Arbitrage</div>
+</header>
+
+<main>
+
+<div class="cards">
+<div class="card">
+<small>Exchanges</small>
+<h2>3 Exchanges</h2>
+<div class="value">3</div>
+</div>
+<div class="card">
+<small>Verified Opportunities</small>
+<h2>Executable</h2>
+<div class="value green" id="count">0</div>
+</div>
+<div class="card">
+<small>Last Update</small>
+<h2 id="updated">Waiting...</h2>
+<div class="value" id="connection">Offline</div>
+</div>
+</div>
+
+<div class="controls">
+<div class="control">
+<label>Minimum Net Spread (%)</label>
+<input id="minSpread" type="number" value="1" min="0" step="0.1">
+</div>
+<div class="control">
+<label>Minimum 24h Volume (USDT)</label>
+<input id="minVolume" type="number" value="50000" min="0">
+</div>
+<div class="control">
+<label>Trade Capital (USDT)</label>
+<input id="capital" type="number" value="100" min="1">
+</div>
+</div>
+
+<button id="refresh">Refresh Scanner</button>
+
+<div class="status" id="status">
+<span class="yellow">Connecting to scanner...</span>
+</div>
+
+<h3>Arbitrage Opportunities</h3>
+
+<div class="tablewrap">
+<table>
+<thead>
+<tr>
+<th>Coin</th>
+<th>Buy Exchange</th>
+<th>Sell Exchange</th>
+<th>Buy Ask</th>
+<th>Sell Bid</th>
+<th>Gross Spread</th>
+<th>Net Spread</th>
+<th>Estimated Profit</th>
+<th>Volume</th>
+<th>Network</th>
+</tr>
+</thead>
+<tbody id="results">
+<tr><td colspan="10" class="empty">
+Waiting for live market data...
+</td></tr>
+</tbody>
+</table>
+</div>
+
+<footer>
+<strong>Important:</strong> A price difference is not automatically an executable arbitrage.
+Only opportunities with verified transfer routes, sufficient order-book liquidity,
+trading fee deductions and valid market data should qualify.
+<br><br>
+This scanner provides information, not automatic trade execution.
+Always check exchange balances, withdrawal limits and network availability before trading.
+</footer>
+
+</main>
+
+<script>
+const API = "/api/scan";
+let busy = false;
+
+const $ = id => document.getElementById(id);
+
+function money(value){
+ return Number(value).toLocaleString("en-US",{
+  minimumFractionDigits:2,
+  maximumFractionDigits:6
+ });
+}
+
+function esc(value){
+ return String(value ?? "").replace(/[&<>"']/g,c=>({
+  "&":"&amp;","<":"&lt;",">":"&gt;",
+  '"':"&quot;","'":"&#39;"
+ })[c]);
+}
+
+function showEmpty(message){
+ $("results").innerHTML =
+ `<tr><td colspan="10" class="empty">${esc(message)}</td></tr>`;
+ $("count").textContent="0";
+}
+
+async function scan(){
+ if(busy)return;
+ busy=true;
+ $("refresh").disabled=true;
+ $("status").textContent="Fetching live market data...";
+
+ try{
+  const params=new URLSearchParams({
+   minSpread:$("minSpread").value,
+   minVolume:$("minVolume").value,
+   capital:$("capital").value
+  });
+
+  const response=await fetch(API+"?"+params.toString(),{
+   cache:"no-store"
+  });
+
+  if(!response.ok){
+   throw new Error("Scanner server error: "+response.status);
+  }
+
+  const data=await response.json();
+
+  if(!data.ok){
+   throw new Error(data.error||"Market data unavailable");
+  }
+
+  const opportunities=data.opportunities||[];
+
+  $("count").textContent=opportunities.filter(
+   x=>x.executable===true
+  ).length;
+
+  $("connection").textContent="Connected";
+  $("connection").className="value green";
+  $("updated").textContent=new Date().toLocaleTimeString();
+
+  $("status").innerHTML=
+   '<span class="green">Live scan completed</span> · '+
+   esc(data.message||"Market data received");
+
+  if(!opportunities.length){
+   showEmpty("No qualifying opportunities currently found. This is normal.");
+  }else{
+   $("results").innerHTML=opportunities.map(x=>`
+    <tr>
+     <td><strong>${esc(x.symbol)}</strong></td>
+     <td>${esc(x.buyExchange)}</td>
+     <td>${esc(x.sellExchange)}</td>
+     <td>${money(x.buyPrice)}</td>
+     <td>${money(x.sellPrice)}</td>
+     <td>${money(x.grossSpread)}%</td>
+     <td class="profit">${money(x.netSpread)}%</td>
+     <td class="profit">$${money(x.estimatedProfit)}</td>
+     <td>$${money(x.volume)}</td>
+     <td><span class="pill">${
+       x.executable===true
+       ?"Verified open"
+       :"Not verified"
+     }</span></td>
+    </tr>
+   `).join("");
+  }
+
+ }catch(error){
+  $("connection").textContent="Error";
+  $("connection").className="value red";
+  $("status").innerHTML=
+   '<span class="red">Scanner error:</span> '+esc(error.message);
+  showEmpty("Waiting for working market data.");
+ }finally{
+  busy=false;
+  $("refresh").disabled=false;
+ }
+}
+
+$("refresh").addEventListener("click",scan);
+scan();
+setInterval(scan,3000);
+</script>
+</body>
+</html>
